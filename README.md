@@ -62,3 +62,7 @@ All logs go to `./logs/`. Only your user account can read them.
 ## More detail
 
 - Configuration, how it works, limits and testing: [TECHNICAL.md](TECHNICAL.md)
+
+## Project history
+
+This repository replaces an earlier version of the project. The scripts were rebuilt and updated for macOS. That update added a listener that records each caller's IP address, a single launcher script (`run.sh`), and local log storage that needs no `sudo`.
