@@ -1,0 +1,105 @@
+# Technical Reference
+
+Back to [README.md](README.md).
+
+## Components
+
+| Script | Role |
+|---|---|
+| `run.sh` | Launcher. Creates `./logs` (mode 700), sets log paths, starts the other scripts, and stops them all on Ctrl-C or `SIGTERM`. |
+| `tripwire.sh` | Honeypot listener. It accepts one TCP connection at a time and logs the caller's IP and payload. It then hands both to `analyze_watcher.sh` in the background. |
+| `analyze_watcher.sh` | Reads a payload from stdin and takes the first IPv4 address in it. It queries `https://ipinfo.io/<ip>/json` and appends a report. |
+| `sentinel.sh` | Watches a folder with `fswatch` for created or updated files. It logs files whose names look like telemetry and runs `chmod 000` on them. |
+
+## Data flow
+
+1. `tripwire.sh` runs a short Perl script that listens on the port and accepts one connection.
+2. Perl prints the caller IP from `accept()`, then the payload.
+3. Payload reading stops at 64 KiB, when the client closes, or after `TRIPWIRE_TIMEOUT` seconds. Nothing is sent back to the client.
+4. The entry is appended to `TRIPWIRE_LOG`.
+5. `tripwire.sh` sends the caller IP, followed by the payload, to `analyze_watcher.sh`. The analyzer uses the first IP it finds, so the caller IP is used, not an IP inside the payload.
+6. The analyzer appends a report to `WATCHER_ANALYTICS_LOG`.
+
+The listener uses Perl because macOS's BSD `nc` cannot report the caller's IP in listen mode. An `lsof` workaround missed fast connect-and-close clients. `/usr/bin/perl` ships with macOS.
+
+## Configuration (environment variables)
+
+| Variable | Default via `run.sh` | Default when a script runs directly | Used by |
+|---|---|---|---|
+| `LOG_DIR` | `./logs` (next to the scripts) | — | `run.sh` |
+| `TRIPWIRE_PORT` | `8888` | `8888` | `tripwire.sh` |
+| `TRIPWIRE_TIMEOUT` | `3` (whole seconds) | `3` | `tripwire.sh` |
+| `TRIPWIRE_LOG` | `$LOG_DIR/watcher_tripwire.log` | `/var/log/watcher_tripwire.log` | `tripwire.sh` |
+| `WATCHER_ANALYTICS_LOG` | `$LOG_DIR/watcher_analytics.log` | `/var/log/watcher_analytics.log` | `analyze_watcher.sh` |
+| `SENTINEL_LOG` | `$LOG_DIR/sentinel_filesystem.log` | `/var/log/sentinel_filesystem.log` | `sentinel.sh` |
+| `SENTINEL_MONITOR_DIR` | `$HOME` | `$HOME` | `sentinel.sh` |
+
+On macOS, `/var/log` is root-only. Running a script directly without these variables needs `sudo`. Use `run.sh` or set the log variables to avoid that.
+
+The log files are created with mode `600`.
+
+## Cloud-provider detection
+
+`AUTOMATED CLOUD INSTANCE` is `true` when the `org` field from ipinfo.io matches one of these words, ignoring case: `amazon`, `google`, `digitalocean`, `linode`, `hetzner`, `ovh`, `azure`, `cloudflare`. The match is by keyword only. Other hosting providers report `false`.
+
+## Sentinel rules
+
+- **Skipped:** paths that contain `.cache`, `.git/`, `node_modules` or `__pycache__`.
+- **Flagged:** a path that matches any of the following, ignoring case:
+  - `telemetry`
+  - `analytics`
+  - `metrics`
+  - `tracking`
+  - `.beacon`
+  - `phoneHome`
+  - `usage-data`, `usage_data` or `usagedata`
+  - `crash-report`, `crash_report` or `crashreport`
+- **Action:** the file is logged as `WARNING`. If it is a regular file, it is also set to `chmod 000` and logged as `CRITICAL`.
+
+## Exit codes
+
+| Script | Code 1 when |
+|---|---|
+| `tripwire.sh` | `perl` is not found |
+| `sentinel.sh` | `fswatch` is not found |
+| `analyze_watcher.sh` | The `curl` request to ipinfo.io fails or times out after 10 s |
+
+If the port cannot be bound, for example because it is in use, `tripwire.sh` does not exit. It retries every second, which shows up as silence after the startup message. Perl's error goes to stderr.
+
+## Limitations
+
+- **IPv4 only.** Connections are handled one at a time. While one is being read, up to 5 more wait in the queue, and a slow client delays the others by up to `TRIPWIRE_TIMEOUT`.
+- **There is a short gap between connections** while the listener restarts. A connection in that gap is refused.
+- **Bash removes NUL bytes** from captured payloads, so binary payloads are not stored byte-for-byte.
+- **Each IP lookup is a separate ipinfo.io request.** There is no cache, so repeat callers count against the rate limits again.
+- **Private and loopback IPs** come back as `UNKNOWN` for owner and location.
+- **Each sentinel quarantine is logged twice.** The `chmod` itself causes a second "Updated" event.
+
+## Testing
+
+There is no automated test suite. Manual smoke test:
+
+```bash
+LOG_DIR=/tmp/tw-test TRIPWIRE_PORT=18888 ./run.sh &
+sleep 1
+printf 'GET / HTTP/1.0\r\n\r\n' | nc -w 1 127.0.0.1 18888
+sleep 2
+cat /tmp/tw-test/watcher_tripwire.log /tmp/tw-test/watcher_analytics.log
+kill %1
+```
+
+Expected result: the tripwire log has an entry with `PEER: 127.0.0.1`, and the analytics log has a report for `127.0.0.1` with `UNKNOWN` owner and location. `kill %1` stops the launcher and its child processes.
+
+Sentinel test, on a throwaway folder only:
+
+```bash
+mkdir -p /tmp/sentinel-test
+LOG_DIR=/tmp/tw-test SENTINEL_MONITOR_DIR=/tmp/sentinel-test TRIPWIRE_PORT=18888 ./run.sh --sentinel &
+sleep 2
+echo x > /tmp/sentinel-test/app_telemetry.json
+sleep 3
+ls -l /tmp/sentinel-test
+kill %1
+```
+
+Expected result: `app_telemetry.json` shows permissions `----------`.
