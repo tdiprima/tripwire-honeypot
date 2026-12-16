@@ -44,7 +44,7 @@ The log files are created with mode `600`.
 
 ## Sentinel rules
 
-- **Skipped:** paths that contain `.cache`, `.git/`, `node_modules` or `__pycache__`.
+- **Skipped:** paths that contain `.cache`, `/Library/Caches/`, `.git/`, `node_modules` or `__pycache__`.
 - **Flagged:** a path that matches any of the following, ignoring case:
   - `telemetry`
   - `analytics`
@@ -69,8 +69,7 @@ If the port cannot be bound, for example because it is in use, `tripwire.sh` doe
 
 ## Limitations
 
-- **IPv4 only.** Connections are handled one at a time. While one is being read, up to 5 more wait in the queue, and a slow client delays the others by up to `TRIPWIRE_TIMEOUT`.
-- **There is a short gap between connections** while the listener restarts. A connection in that gap is refused.
+- **IPv4 only, one connection at a time.** The listening socket closes as soon as a client is accepted. Other clients are refused until that client is done, which can take up to `TRIPWIRE_TIMEOUT`, and the listener restarts.
 - **Bash removes NUL bytes** from captured payloads, so binary payloads are not stored byte-for-byte.
 - **Each IP lookup is a separate ipinfo.io request.** There is no cache, so repeat callers count against the rate limits again.
 - **Private and loopback IPs** come back as `UNKNOWN` for owner and location.
