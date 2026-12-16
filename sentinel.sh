@@ -28,6 +28,11 @@ fswatch --recursive --event Created --event Updated "${MONITOR_DIR}" | while rea
     # Flag files that look like telemetry or tracking — match specific telemetry patterns,
     # not overly broad terms like "config" which catch legitimate files
     if echo "${FILE}" | grep -qiE 'telemetry|analytics|metrics|tracking|\.beacon|phoneHome|usage[-_]?data|crash[-_]?report'; then
+        # Our own chmod 000 fires another Updated event; skip files already quarantined
+        if [[ -f "${FILE}" && "$(stat -f %Lp "${FILE}")" == "0" ]]; then
+            continue
+        fi
+
         CURRENT_TIME=$(date +"%H:%M:%S")
         echo "[${CURRENT_TIME}] WARNING: suspicious file activity: ${FILE}" >> "${SENTINEL_LOG}"
 

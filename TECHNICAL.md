@@ -54,6 +54,7 @@ The log files are created with mode `600`.
   - `phoneHome`
   - `usage-data`, `usage_data` or `usagedata`
   - `crash-report`, `crash_report` or `crashreport`
+- **Already locked:** a file with mode `000` is skipped. The sentinel's own `chmod` triggers an "Updated" event, so without this it would log the same file twice.
 - **Action:** the file is logged as `WARNING`. If it is a regular file, it is also set to `chmod 000` and logged as `CRITICAL`.
 
 ## Exit codes
@@ -73,7 +74,7 @@ If the port cannot be bound, for example because it is in use, `tripwire.sh` doe
 - **Bash removes NUL bytes** from captured payloads, so binary payloads are not stored byte-for-byte.
 - **Each IP lookup is a separate ipinfo.io request.** There is no cache, so repeat callers count against the rate limits again.
 - **Private and loopback IPs** come back as `UNKNOWN` for owner and location.
-- **Each sentinel quarantine is logged twice.** The `chmod` itself causes a second "Updated" event.
+- **The sentinel ignores files that already have mode `000`.** If something writes to a locked file again, nothing is logged.
 
 ## Testing
 
