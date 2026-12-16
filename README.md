@@ -1,4 +1,4 @@
-# Tripwire Honeypot
+# Tripwire Honeypot 🪤 
 
 A small set of macOS shell scripts that pose as an open network service and record who connects. Each connecting IP is looked up so you can see its owner and location. An optional file watcher locks down files that look like app telemetry.
 
