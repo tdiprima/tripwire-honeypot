@@ -53,11 +53,38 @@ All logs go to `./logs/`. Only your user account can read them.
 
 ## Warnings
 
-- **The file watcher changes your files.** `--sentinel` watches all of `$HOME` by default. It sets permissions to `000` on any file with "telemetry", "metrics", "analytics", "tracking" or similar in its name. This can break apps. Limit it to one folder with `SENTINEL_MONITOR_DIR=/some/folder ./run.sh --sentinel`. To undo a lock, run `chmod 644 <file>`.
+- **The file watcher changes your files.** `--sentinel` watches all of `$HOME` by default. It sets permissions to `000` on any file with "telemetry", "metrics", "analytics", "tracking" or similar in its name. This can break apps. Limit it to one folder with `SENTINEL_MONITOR_DIR=/some/folder ./run.sh --sentinel`. To undo a lock, see [Unlock a file](#unlock-a-file).
 - **The honeypot listens on all network interfaces.** Other machines on your network can connect to it. macOS may ask you to allow incoming connections.
 - **Every caller IP is sent to ipinfo.io** for the lookup. That is a third-party service, used without an API key, so its rate limits apply.
 - **Logs hold raw data from strangers.** Treat that data as untrusted.
 - Ports below 1024, such as 22 or 80, need `sudo`.
+
+## Unlock a file
+
+Before it locks a file, the watcher records the original permissions and the file's inode (its ID on disk) in `sentinel_filesystem.log`.
+
+1. Stop the watcher with **Ctrl-C**. If it is running, it can lock the file again.
+2. Find the file's record. If there are several, use the last one:
+
+   ```bash
+   grep '^RECOVERY:' logs/sentinel_filesystem.log
+   ```
+
+   Example: `RECOVERY: mode=0600 inode=123456 file=/Users/me/app_metrics.json`
+3. Check that it is still the same file:
+
+   ```bash
+   stat -f 'inode=%i mode=%Lp' '/Users/me/app_metrics.json'
+   ```
+
+   The inode must match the record, and the mode must be `0`. If either differs, the file was replaced or changed. Do not apply the recorded mode.
+4. Restore the recorded mode:
+
+   ```bash
+   chmod -h 0600 '/Users/me/app_metrics.json'
+   ```
+
+Files locked by an older version have no `RECOVERY` record. For those, choose the mode yourself. `600` is the safe choice for a private file.
 
 ## More detail
 

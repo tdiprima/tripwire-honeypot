@@ -23,15 +23,42 @@ chmod +x "${SCRIPT_DIR}"/*.sh
 # children (perl listener, fswatch, analyzers).
 set -m
 PIDS=()
-trap 'trap - EXIT INT TERM; for p in "${PIDS[@]}"; do kill -- "-${p}" 2>/dev/null || true; done' EXIT INT TERM
+NAMES=()
 
-"${SCRIPT_DIR}/tripwire.sh" &
-PIDS+=($!)
-
-if [[ "${1:-}" == "--sentinel" ]]; then
-    "${SCRIPT_DIR}/sentinel.sh" &
+start() {
+    "${SCRIPT_DIR}/$1" &
     PIDS+=($!)
+    NAMES+=("$1")
+}
+
+stop_all() {
+    trap - EXIT INT TERM
+    for p in ${PIDS[@]+"${PIDS[@]}"}; do kill -- "-${p}" 2>/dev/null || true; done
+    wait 2>/dev/null || true
+}
+trap stop_all EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+start tripwire.sh
+if [[ "${1:-}" == "--sentinel" ]]; then
+    start sentinel.sh
 fi
 
 echo "[+] Logs: ${LOG_DIR}  (Ctrl-C to stop)"
-wait
+
+# Workers run until stopped, so any exit is a failure, even with status 0.
+# Polls because macOS's bash 3.2 has no `wait -n`.
+while true; do
+    for i in "${!PIDS[@]}"; do
+        kill -0 "${PIDS[$i]}" 2>/dev/null && continue
+        STATUS=0
+        wait "${PIDS[$i]}" || STATUS=$?
+        echo "[-] ${NAMES[$i]} exited unexpectedly (status ${STATUS}). Stopping." >&2
+        [[ "${STATUS}" -ne 0 ]] || STATUS=1
+        exit "${STATUS}"
+    done
+    # Background sleep: a foreground one would take Ctrl-C away from this script
+    sleep 1 &
+    wait $! || true
+done

@@ -6,7 +6,7 @@ Back to [README.md](README.md).
 
 | Script | Role |
 |---|---|
-| `run.sh` | Launcher. Creates `./logs` (mode 700), sets log paths, starts the other scripts, and stops them all on Ctrl-C or `SIGTERM`. |
+| `run.sh` | Launcher. Creates `./logs` (mode 700), sets log paths, starts the other scripts, and stops them all on Ctrl-C, on `SIGTERM`, or when one of them exits. |
 | `tripwire.sh` | Honeypot listener. It accepts one TCP connection at a time and logs the caller's IP and payload. It then hands both to `analyze_watcher.sh` in the background. |
 | `analyze_watcher.sh` | Reads a payload from stdin and takes the first IPv4 address in it. It queries `https://ipinfo.io/<ip>/json` and appends a report. |
 | `sentinel.sh` | Watches a folder with `fswatch` for created or updated files. It logs files whose names look like telemetry and runs `chmod 000` on them. |
@@ -57,6 +57,8 @@ The log files are created with mode `600`.
   - `crash-report`, `crash_report` or `crashreport`
 - **Already locked:** a file with mode `000` is skipped. The sentinel's own `chmod` triggers an "Updated" event, so without this it would log the same file twice.
 - **Action:** the file is logged as `WARNING`. If it is a regular file inside the monitored folder, it is also set to `chmod 000` and logged as `CRITICAL`.
+- **Recovery record:** the original mode and inode are logged as `RECOVERY: mode=... inode=... file=...` before the `chmod`. If the record cannot be written, the file is not locked. See [Unlock a file](README.md#unlock-a-file).
+- **Failures:** if a file cannot be locked, for example because it disappeared, the reason is logged and the watcher continues.
 - **Not locked:** symlinks, files with more than one hard link, and files that resolve outside the monitored folder. These are logged as `WARNING: not quarantined` with the reason.
 
 ## Exit codes
@@ -66,6 +68,8 @@ The log files are created with mode `600`.
 | `tripwire.sh` | `perl` is not found |
 | `sentinel.sh` | `fswatch` or `perl` is not found |
 | `analyze_watcher.sh` | The `curl` request to ipinfo.io fails or times out after 10 s |
+
+`run.sh` checks its scripts every second. If one exits, `run.sh` stops the rest and exits with that script's status, or `1` if the status was `0`. It exits with `130` on Ctrl-C and `143` on `SIGTERM`.
 
 If the port cannot be bound, for example because it is in use, `tripwire.sh` does not exit. It retries every second, which shows up as silence after the startup message. Perl's error goes to stderr.
 

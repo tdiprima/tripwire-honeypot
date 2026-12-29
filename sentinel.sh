@@ -23,10 +23,11 @@ if ! command -v perl &> /dev/null; then
 fi
 
 # chmod 000 through an open descriptor, so the file that was checked is the
-# file that gets locked. Dies with the reason if the file is not eligible.
+# file that gets locked. Logs the original mode and inode first, because they are
+# needed for recovery. Dies with the reason if the file cannot be locked.
 QUARANTINE='
 use strict; use warnings; use Fcntl;
-my ($file, $dir) = @ARGV;
+my ($file, $dir, $log) = @ARGV;
 sub real_path {
     my $buf = "\0" x 1024;
     fcntl($_[0], 50, $buf) or die "cannot resolve path: $!\n";  # 50 = F_GETPATH (macOS)
@@ -40,9 +41,14 @@ sysopen($fh, $file, O_RDONLY | $flags)
 sysopen(my $dh, $dir, O_RDONLY) or die "cannot open monitored directory: $!\n";
 -f $fh or die "not a regular file\n";
 # A hard link can share its permissions with a file outside the directory
-(stat $fh)[3] == 1 or die "file has multiple hard links\n";
+my ($inode, $mode, $links) = (stat $fh)[1, 2, 3];
+$links == 1 or die "file has multiple hard links\n";
+$mode &= 07777 or die "already locked\n";
 (my $root = real_path($dh)) =~ s{/*\z}{/};
 index(real_path($fh), $root) == 0 or die "outside monitored directory\n";
+open(my $lh, ">>", $log) or die "cannot record original mode: $!\n";
+(printf {$lh} "RECOVERY: mode=%04o inode=%s file=%s\n", $mode, $inode, $file)
+    && close($lh) or die "cannot record original mode: $!\n";
 chmod(0, $fh) or die "chmod failed: $!\n";
 '
 
@@ -76,7 +82,7 @@ fswatch --recursive --event Created --event Updated "${MONITOR_DIR}" | while rea
         echo "[${CURRENT_TIME}] WARNING: suspicious file activity: ${FILE}" >> "${SENTINEL_LOG}"
 
         if [[ -f "${FILE}" ]]; then
-            if REASON=$(perl -e "${QUARANTINE}" -- "${FILE}" "${MONITOR_DIR}" 2>&1); then
+            if REASON=$(perl -e "${QUARANTINE}" -- "${FILE}" "${MONITOR_DIR}" "${SENTINEL_LOG}" 2>&1); then
                 echo "[${CURRENT_TIME}] CRITICAL: quarantined ${FILE}, permissions zeroed." >> "${SENTINEL_LOG}"
             else
                 echo "[${CURRENT_TIME}] WARNING: not quarantined ${FILE}: ${REASON}" >> "${SENTINEL_LOG}"
