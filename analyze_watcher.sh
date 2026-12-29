@@ -16,11 +16,32 @@ if [[ -z "${DETECTED_IP}" ]]; then
     exit 0
 fi
 
-# Query routing data to find the owner
-NETWORK_INFO=$(curl -s --max-time 10 "https://ipinfo.io/${DETECTED_IP}/json") || {
-    echo "[-] Failed to query ipinfo.io for ${DETECTED_IP}" >&2
+# Append stdin as one block. Analyzers run in parallel, so hold a lock on the
+# log itself for the whole write.
+append_report() {
+    lockf -k "${LOG_FILE}" tee -a "${LOG_FILE}" > /dev/null
+}
+
+lookup_failed() {
+    echo "[-] Lookup failed for ${DETECTED_IP}: $1" >&2
+    append_report <<EOF
+--- WATCHER REPORT ---
+TARGET IP: ${DETECTED_IP}
+LOOKUP FAILED: $1
+TIMESTAMP: $(date +"%Y-%m-%d %H:%M:%S")
+----------------------
+EOF
     exit 1
 }
+
+# Query routing data to find the owner. -f turns HTTP errors into failures.
+NETWORK_INFO=$(curl -sSf --max-time 10 "https://ipinfo.io/${DETECTED_IP}/json" 2>&1) ||
+    lookup_failed "${NETWORK_INFO##*$'\n'}"
+
+# Every real answer has an "ip" field; a redirect or error page does not
+if [[ "${NETWORK_INFO}" != *'"ip"'* ]]; then
+    lookup_failed "unexpected response from ipinfo.io"
+fi
 
 # BSD grep (macOS) lacks -P; use sed for JSON field extraction
 ASN=$(echo "${NETWORK_INFO}" | sed -n 's/.*"org"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
@@ -37,12 +58,12 @@ if echo "${ASN}" | grep -Eiq "amazon|google|digitalocean|linode|hetzner|ovh|azur
     IS_BOT=true
 fi
 
-{
-    echo "--- WATCHER REPORT ---"
-    echo "TARGET IP: ${DETECTED_IP}"
-    echo "ORIGIN ASN: ${ASN}"
-    echo "LOCATION: ${GEO}, ${COUNTRY}"
-    echo "AUTOMATED CLOUD INSTANCE: ${IS_BOT}"
-    echo "TIMESTAMP: $(date +"%Y-%m-%d %H:%M:%S")"
-    echo "----------------------"
-} >> "${LOG_FILE}"
+append_report <<EOF
+--- WATCHER REPORT ---
+TARGET IP: ${DETECTED_IP}
+ORIGIN ASN: ${ASN}
+LOCATION: ${GEO}, ${COUNTRY}
+AUTOMATED CLOUD INSTANCE: ${IS_BOT}
+TIMESTAMP: $(date +"%Y-%m-%d %H:%M:%S")
+----------------------
+EOF

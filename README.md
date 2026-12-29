@@ -50,6 +50,7 @@ All logs go to `./logs/`. Only your user account can read them.
 - `AUTOMATED CLOUD INSTANCE: true` means the IP belongs to a cloud host, such as AWS, Google or DigitalOcean. That usually means a mass scanner.
 - `false` with a home ISP means it may be a person probing you.
 - `UNKNOWN` is normal for local or private IPs, such as `127.0.0.1` or `192.168.x.x`.
+- `LOOKUP FAILED` means ipinfo.io gave no usable answer, for example because of a rate limit. The owner was not checked, so do not read it as `false` or `UNKNOWN`.
 
 ## Warnings
 

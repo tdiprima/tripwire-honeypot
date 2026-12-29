@@ -18,7 +18,7 @@ Back to [README.md](README.md).
 3. Payload reading stops at 64 KiB, when the client closes, or after `TRIPWIRE_TIMEOUT` seconds. Nothing is sent back to the client.
 4. The entry is appended to `TRIPWIRE_LOG`.
 5. `tripwire.sh` sends the caller IP, followed by the payload, to `analyze_watcher.sh`. The analyzer uses the first IP it finds, so the caller IP is used, not an IP inside the payload.
-6. The analyzer appends a report to `WATCHER_ANALYTICS_LOG`.
+6. The analyzer appends a report to `WATCHER_ANALYTICS_LOG`. If the lookup failed, the report has a `LOOKUP FAILED` line with the reason instead of owner, location and cloud flag. Analyzers can overlap, so each one locks the log with `lockf` while it writes.
 
 The listener uses Perl because macOS's BSD `nc` cannot report the caller's IP in listen mode. An `lsof` workaround missed fast connect-and-close clients. `/usr/bin/perl` ships with macOS.
 
@@ -67,7 +67,7 @@ The log files are created with mode `600`.
 |---|---|
 | `tripwire.sh` | `perl` is not found |
 | `sentinel.sh` | `fswatch` or `perl` is not found |
-| `analyze_watcher.sh` | The `curl` request to ipinfo.io fails or times out after 10 s |
+| `analyze_watcher.sh` | The ipinfo.io lookup fails: network error, HTTP error, timeout after 10 s, or a response that is not an IP record |
 
 `run.sh` checks its scripts every second. If one exits, `run.sh` stops the rest and exits with that script's status, or `1` if the status was `0`. It exits with `130` on Ctrl-C and `143` on `SIGTERM`.
 

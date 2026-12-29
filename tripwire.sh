@@ -37,7 +37,8 @@ my $buf = "";
 while (length($buf) < 65536) {
     my $left = $end - time;
     last if $left <= 0 or !$sel->can_read($left);
-    my $n = sysread($c, my $chunk, 4096);
+    my $room = 65536 - length($buf);
+    my $n = sysread($c, my $chunk, $room < 4096 ? $room : 4096);
     last unless $n;
     $buf .= $chunk;
 }
