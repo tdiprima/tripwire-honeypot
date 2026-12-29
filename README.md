@@ -57,7 +57,7 @@ All logs go to `./logs/`. Only your user account can read them.
 - **The file watcher changes your files.** `--sentinel` watches all of `$HOME` by default. It sets permissions to `000` on any file with "telemetry", "metrics", "analytics", "tracking" or similar in its name. This can break apps. Limit it to one folder with `SENTINEL_MONITOR_DIR=/some/folder ./run.sh --sentinel`. To undo a lock, see [Unlock a file](#unlock-a-file).
 - **The honeypot listens on all network interfaces.** Other machines on your network can connect to it. macOS may ask you to allow incoming connections.
 - **Every caller IP is sent to ipinfo.io** for the lookup. That is a third-party service, used without an API key, so its rate limits apply.
-- **Logs hold raw data from strangers.** Treat that data as untrusted.
+- **Logs hold raw data from strangers.** Treat that data as untrusted. View `watcher_tripwire.log` with `less` or `cat -v`, not plain `cat`, because it can contain terminal control codes. To search it, use `grep -a ... | cat -v`.
 - Ports below 1024, such as 22 or 80, need `sudo`.
 
 ## Unlock a file
