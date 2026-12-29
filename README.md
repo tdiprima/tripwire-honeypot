@@ -42,7 +42,7 @@ All logs go to `./logs/`. Only your user account can read them.
 
 | File | Contents |
 |---|---|
-| `watcher_tripwire.log` | One entry per connection: time, caller IP (`PEER`), and what the caller sent |
+| `watcher_tripwire.log` | One entry per connection: time, caller IP (`PEER`), and what the caller sent, with its size in bytes |
 | `watcher_analytics.log` | Owner of each caller IP (network/ASN), city, country, and whether it is a known cloud provider |
 | `sentinel_filesystem.log` | Files the watcher flagged and locked (only with `--sentinel`) |
 
@@ -72,17 +72,19 @@ Before it locks a file, the watcher records the original permissions and the fil
    ```
 
    Example: `RECOVERY: mode=0600 inode=123456 file=/Users/me/app_metrics.json`
+
+   Special characters in the path are already escaped for the shell. For example, a space appears as `\ `. Copy the path exactly and do not add quotes.
 3. Check that it is still the same file:
 
    ```bash
-   stat -f 'inode=%i mode=%Lp' '/Users/me/app_metrics.json'
+   stat -f 'inode=%i mode=%Lp' /Users/me/app_metrics.json
    ```
 
    The inode must match the record, and the mode must be `0`. If either differs, the file was replaced or changed. Do not apply the recorded mode.
 4. Restore the recorded mode:
 
    ```bash
-   chmod -h 0600 '/Users/me/app_metrics.json'
+   chmod -h 0600 /Users/me/app_metrics.json
    ```
 
 Files locked by an older version have no `RECOVERY` record. For those, choose the mode yourself. `600` is the safe choice for a private file.

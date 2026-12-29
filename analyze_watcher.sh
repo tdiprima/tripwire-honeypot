@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# Watcher analysis engine — extracts IPs from captured payloads, looks up
-# ASN/geo data via ipinfo.io, and flags known cloud providers as automated.
+# Watcher analysis engine — looks up ASN/geo data for a caller IP via ipinfo.io
+# and flags known cloud providers as automated.
+#
+# Usage: ./analyze_watcher.sh <ipv4-address>
 
 set -euo pipefail
 
 LOG_FILE="${WATCHER_ANALYTICS_LOG:-/var/log/watcher_analytics.log}"
 
-# Read full multi-line payload from stdin (not just first line)
-INCOMING_PAYLOAD=$(cat)
-
-# Pull the first IP-shaped string out of the payload
-DETECTED_IP=$(echo "${INCOMING_PAYLOAD}" | grep -oE '[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}' | head -n 1) || true
-
-if [[ -z "${DETECTED_IP}" ]]; then
-    exit 0
+DETECTED_IP="${1:-}"
+if ! [[ "${DETECTED_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+    echo "[-] Usage: $0 <ipv4-address>" >&2
+    exit 1
 fi
+
+# Private from the start, and fix the mode of a log that already exists
+umask 077
+touch "${LOG_FILE}"
+chmod 600 "${LOG_FILE}"
 
 # Append stdin as one block. Analyzers run in parallel, so hold a lock on the
 # log itself for the whole write.

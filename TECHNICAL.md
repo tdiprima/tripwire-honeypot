@@ -7,17 +7,17 @@ Back to [README.md](README.md).
 | Script | Role |
 |---|---|
 | `run.sh` | Launcher. Creates `./logs` (mode 700), sets log paths, starts the other scripts, and stops them all on Ctrl-C, on `SIGTERM`, or when one of them exits. |
-| `tripwire.sh` | Honeypot listener. It accepts one TCP connection at a time and logs the caller's IP and payload. It then hands both to `analyze_watcher.sh` in the background. |
-| `analyze_watcher.sh` | Reads a payload from stdin and takes the first IPv4 address in it. It queries `https://ipinfo.io/<ip>/json` and appends a report. |
+| `tripwire.sh` | Honeypot listener. It accepts one TCP connection at a time and logs the caller's IP and payload. It then hands the IP to `analyze_watcher.sh` in the background. |
+| `analyze_watcher.sh` | Takes an IPv4 address as its argument. It queries `https://ipinfo.io/<ip>/json` and appends a report. |
 | `sentinel.sh` | Watches a folder with `fswatch` for created or updated files. It logs files whose names look like telemetry and runs `chmod 000` on them. |
 
 ## Data flow
 
 1. `tripwire.sh` runs a short Perl script that listens on the port and accepts one connection.
-2. Perl prints the caller IP from `accept()`, then the payload.
+2. Perl gets the caller IP from `accept()` and reads the payload.
 3. Payload reading stops at 64 KiB, when the client closes, or after `TRIPWIRE_TIMEOUT` seconds. Nothing is sent back to the client.
-4. The entry is appended to `TRIPWIRE_LOG`.
-5. `tripwire.sh` sends the caller IP, followed by the payload, to `analyze_watcher.sh`. The analyzer uses the first IP it finds, so the caller IP is used, not an IP inside the payload.
+4. Perl appends the entry to `TRIPWIRE_LOG`. The payload is stored byte-for-byte after a `RAW PAYLOAD (N bytes):` line. Use `N` to find where it ends, because a payload can contain text that looks like a log entry.
+5. `tripwire.sh` passes only the caller IP to `analyze_watcher.sh`.
 6. The analyzer appends a report to `WATCHER_ANALYTICS_LOG`. If the lookup failed, the report has a `LOOKUP FAILED` line with the reason instead of owner, location and cloud flag. Analyzers can overlap, so each one locks the log with `lockf` while it writes.
 
 The listener uses Perl because macOS's BSD `nc` cannot report the caller's IP in listen mode. An `lsof` workaround missed fast connect-and-close clients. `/usr/bin/perl` ships with macOS.
@@ -36,7 +36,7 @@ The listener uses Perl because macOS's BSD `nc` cannot report the caller's IP in
 
 On macOS, `/var/log` is root-only. Running a script directly without these variables needs `sudo`. Use `run.sh` or set the log variables to avoid that.
 
-The log files are created with mode `600`.
+The log files are created with mode `600`. A log file that already exists is changed to `600`.
 
 ## Cloud-provider detection
 
@@ -57,7 +57,7 @@ The log files are created with mode `600`.
   - `crash-report`, `crash_report` or `crashreport`
 - **Already locked:** a file with mode `000` is skipped. The sentinel's own `chmod` triggers an "Updated" event, so without this it would log the same file twice.
 - **Action:** the file is logged as `WARNING`. If it is a regular file inside the monitored folder, it is also set to `chmod 000` and logged as `CRITICAL`.
-- **Recovery record:** the original mode and inode are logged as `RECOVERY: mode=... inode=... file=...` before the `chmod`. If the record cannot be written, the file is not locked. See [Unlock a file](README.md#unlock-a-file).
+- **Recovery record:** the original mode and inode are logged as `RECOVERY: mode=... inode=... file=...` before the `chmod`. Paths in the log are shell-quoted. If the record cannot be written, the file is not locked. See [Unlock a file](README.md#unlock-a-file).
 - **Failures:** if a file cannot be locked, for example because it disappeared, the reason is logged and the watcher continues.
 - **Not locked:** symlinks, files with more than one hard link, and files that resolve outside the monitored folder. These are logged as `WARNING: not quarantined` with the reason.
 
@@ -65,9 +65,9 @@ The log files are created with mode `600`.
 
 | Script | Code 1 when |
 |---|---|
-| `tripwire.sh` | `perl` is not found |
+| `tripwire.sh` | `perl` is not found, or `TRIPWIRE_LOG` cannot be written |
 | `sentinel.sh` | `fswatch` or `perl` is not found |
-| `analyze_watcher.sh` | The ipinfo.io lookup fails: network error, HTTP error, timeout after 10 s, or a response that is not an IP record |
+| `analyze_watcher.sh` | The argument is not an IPv4 address, `WATCHER_ANALYTICS_LOG` cannot be set to mode `600`, or the ipinfo.io lookup fails: network error, HTTP error, timeout after 10 s, or a response that is not an IP record |
 
 `run.sh` checks its scripts every second. If one exits, `run.sh` stops the rest and exits with that script's status, or `1` if the status was `0`. It exits with `130` on Ctrl-C and `143` on `SIGTERM`.
 
@@ -76,7 +76,6 @@ If the port cannot be bound, for example because it is in use, `tripwire.sh` doe
 ## Limitations
 
 - **IPv4 only, one connection at a time.** The listening socket closes as soon as a client is accepted. Other clients are refused until that client is done, which can take up to `TRIPWIRE_TIMEOUT`, and the listener restarts.
-- **Bash removes NUL bytes** from captured payloads, so binary payloads are not stored byte-for-byte.
 - **Each IP lookup is a separate ipinfo.io request.** There is no cache, so repeat callers count against the rate limits again.
 - **Private and loopback IPs** come back as `UNKNOWN` for owner and location.
 - **The sentinel ignores files that already have mode `000`.** If something writes to a locked file again, nothing is logged.

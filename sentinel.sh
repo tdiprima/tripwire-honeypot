@@ -27,7 +27,7 @@ fi
 # needed for recovery. Dies with the reason if the file cannot be locked.
 QUARANTINE='
 use strict; use warnings; use Fcntl;
-my ($file, $dir, $log) = @ARGV;
+my ($file, $dir, $log, $shown) = @ARGV;
 sub real_path {
     my $buf = "\0" x 1024;
     fcntl($_[0], 50, $buf) or die "cannot resolve path: $!\n";  # 50 = F_GETPATH (macOS)
@@ -47,7 +47,7 @@ $mode &= 07777 or die "already locked\n";
 (my $root = real_path($dh)) =~ s{/*\z}{/};
 index(real_path($fh), $root) == 0 or die "outside monitored directory\n";
 open(my $lh, ">>", $log) or die "cannot record original mode: $!\n";
-(printf {$lh} "RECOVERY: mode=%04o inode=%s file=%s\n", $mode, $inode, $file)
+(printf {$lh} "RECOVERY: mode=%04o inode=%s file=%s\n", $mode, $inode, $shown)
     && close($lh) or die "cannot record original mode: $!\n";
 chmod(0, $fh) or die "chmod failed: $!\n";
 '
@@ -57,7 +57,7 @@ chmod 600 "${SENTINEL_LOG}"
 
 echo "[+] Local sentinel active. Monitoring ${MONITOR_DIR}..."
 
-fswatch --recursive --event Created --event Updated "${MONITOR_DIR}" | while read -r FILE; do
+fswatch --print0 --recursive --event Created --event Updated "${MONITOR_DIR}" | while IFS= read -r -d '' FILE; do
     # Never lock our own logs. -ef compares the actual file, so relative paths,
     # symlinks and letter case do not matter.
     if [[ "${FILE}" -ef "${SENTINEL_LOG}" || "${FILE}" -ef "${TRIPWIRE_LOG}" ||
@@ -78,14 +78,16 @@ fswatch --recursive --event Created --event Updated "${MONITOR_DIR}" | while rea
             continue
         fi
 
+        # Shell-quoted, so a newline in a name cannot fake a log line
+        printf -v SHOWN '%q' "${FILE}"
         CURRENT_TIME=$(date +"%H:%M:%S")
-        echo "[${CURRENT_TIME}] WARNING: suspicious file activity: ${FILE}" >> "${SENTINEL_LOG}"
+        echo "[${CURRENT_TIME}] WARNING: suspicious file activity: ${SHOWN}" >> "${SENTINEL_LOG}"
 
         if [[ -f "${FILE}" ]]; then
-            if REASON=$(perl -e "${QUARANTINE}" -- "${FILE}" "${MONITOR_DIR}" "${SENTINEL_LOG}" 2>&1); then
-                echo "[${CURRENT_TIME}] CRITICAL: quarantined ${FILE}, permissions zeroed." >> "${SENTINEL_LOG}"
+            if REASON=$(perl -e "${QUARANTINE}" -- "${FILE}" "${MONITOR_DIR}" "${SENTINEL_LOG}" "${SHOWN}" 2>&1); then
+                echo "[${CURRENT_TIME}] CRITICAL: quarantined ${SHOWN}, permissions zeroed." >> "${SENTINEL_LOG}"
             else
-                echo "[${CURRENT_TIME}] WARNING: not quarantined ${FILE}: ${REASON}" >> "${SENTINEL_LOG}"
+                echo "[${CURRENT_TIME}] WARNING: not quarantined ${SHOWN}: ${REASON}" >> "${SENTINEL_LOG}"
             fi
         fi
     fi
