@@ -29,8 +29,8 @@ The listener uses Perl because macOS's BSD `nc` cannot report the caller's IP in
 | `LOG_DIR` | `./logs` (next to the scripts) | — | `run.sh` |
 | `TRIPWIRE_PORT` | `8888` | `8888` | `tripwire.sh` |
 | `TRIPWIRE_TIMEOUT` | `3` (whole seconds) | `3` | `tripwire.sh` |
-| `TRIPWIRE_LOG` | `$LOG_DIR/watcher_tripwire.log` | `/var/log/watcher_tripwire.log` | `tripwire.sh` |
-| `WATCHER_ANALYTICS_LOG` | `$LOG_DIR/watcher_analytics.log` | `/var/log/watcher_analytics.log` | `analyze_watcher.sh` |
+| `TRIPWIRE_LOG` | `$LOG_DIR/watcher_tripwire.log` | `/var/log/watcher_tripwire.log` | `tripwire.sh`, `sentinel.sh` |
+| `WATCHER_ANALYTICS_LOG` | `$LOG_DIR/watcher_analytics.log` | `/var/log/watcher_analytics.log` | `analyze_watcher.sh`, `sentinel.sh` |
 | `SENTINEL_LOG` | `$LOG_DIR/sentinel_filesystem.log` | `/var/log/sentinel_filesystem.log` | `sentinel.sh` |
 | `SENTINEL_MONITOR_DIR` | `$HOME` | `$HOME` | `sentinel.sh` |
 
@@ -44,6 +44,7 @@ The log files are created with mode `600`.
 
 ## Sentinel rules
 
+- **Never touched:** the three log files, wherever `TRIPWIRE_LOG`, `WATCHER_ANALYTICS_LOG` and `SENTINEL_LOG` point.
 - **Skipped:** paths that contain `.cache`, `/Library/Caches/`, `.git/`, `node_modules` or `__pycache__`.
 - **Flagged:** a path that matches any of the following, ignoring case:
   - `telemetry`
@@ -55,14 +56,15 @@ The log files are created with mode `600`.
   - `usage-data`, `usage_data` or `usagedata`
   - `crash-report`, `crash_report` or `crashreport`
 - **Already locked:** a file with mode `000` is skipped. The sentinel's own `chmod` triggers an "Updated" event, so without this it would log the same file twice.
-- **Action:** the file is logged as `WARNING`. If it is a regular file, it is also set to `chmod 000` and logged as `CRITICAL`.
+- **Action:** the file is logged as `WARNING`. If it is a regular file inside the monitored folder, it is also set to `chmod 000` and logged as `CRITICAL`.
+- **Not locked:** symlinks, files with more than one hard link, and files that resolve outside the monitored folder. These are logged as `WARNING: not quarantined` with the reason.
 
 ## Exit codes
 
 | Script | Code 1 when |
 |---|---|
 | `tripwire.sh` | `perl` is not found |
-| `sentinel.sh` | `fswatch` is not found |
+| `sentinel.sh` | `fswatch` or `perl` is not found |
 | `analyze_watcher.sh` | The `curl` request to ipinfo.io fails or times out after 10 s |
 
 If the port cannot be bound, for example because it is in use, `tripwire.sh` does not exit. It retries every second, which shows up as silence after the startup message. Perl's error goes to stderr.
